@@ -87,6 +87,8 @@ _Text fallback: quit `Gemini.app` → back up the original Mach-O binary → app
 | **P3d** | `0x0568B900` | `0x056E27D4` | `0x06224C20` | ✅ Applied | Navbar pill vertical alignment: sets `toolbarPillTopPadding` to `6.0pt` |
 | **P4** | `0x027B652C` | `0x0280D7EC` | `0x02B8B058` | ✅ Applied | Account switch / add-account freeze: skips lazy `NSUserDefaults.setBool(true, ...)` inside `ClearcutServiceImpl.shouldSendCrashesAndUsageData` (`b +0x60`) |
 
+Gemini `1.153.4.1690` has P2-only support at `0x0387C5F0`. The patch checks the function prologue and the macOS 26.2 version check before changing the first instruction. On macOS `15.7.2`, the download and copy icons in the affected Markdown block were confirmed visible after patching.
+
 ---
 
 ## Quick Start
@@ -94,7 +96,7 @@ _Text fallback: quit `Gemini.app` → back up the original Mach-O binary → app
 ### Prerequisites
 
 - **macOS on Apple Silicon (ARM64)** (tested on macOS `15.8.3`)
-- **`/Applications/Gemini.app`** installed (exact offsets for `1.147.5.1526`, `1.147.6.1557`, and `1.150.3.1601`, plus pattern fallback)
+- **`/Applications/Gemini.app`** installed (seven patches on `1.147.5.1526`, `1.147.6.1557`, and `1.150.3.1601`, P2 only on `1.153.4.1690`, and pattern fallback for unlisted versions)
 - **Python** `>= 3.8` for [`scripts/patch_gemini.py`](scripts/patch_gemini.py), or `>= 3.11` for [`restore_gemini.py`](restore_gemini.py) (uses `hashlib.file_digest`)
 - **Xcode Command Line Tools** (`codesign` binary)
 
@@ -109,7 +111,7 @@ python3 scripts/patch_gemini.py
 [`scripts/patch_gemini.py`](scripts/patch_gemini.py) automatically:
 1. Detects the installed `CFBundleShortVersionString` from `Info.plist` and quits `Gemini` if running (`killall Gemini`).
 2. Copies `/Applications/Gemini.app/Contents/MacOS/Gemini` to `scripts/Gemini.<version>.backup` (ignored by git) if no backup exists yet.
-3. Applies all 7 ARM64 byte patches (falling back to a unique byte-pattern search if offsets shifted slightly in a minor update).
+3. Writes the applicable ARM64 patches. On `1.153.4.1690`, an unexpected P2 byte sequence stops the script before it backs up or modifies the executable.
 4. Re-signs `/Applications/Gemini.app` ad-hoc using [`scripts/gemini_entitlements.plist`](scripts/gemini_entitlements.plist) and verifies with `codesign --verify --verbose=2`.
 
 ### Restore & patch from pristine backup (`1.147.5.1526`)
