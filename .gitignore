@@ -9,3 +9,7 @@ _CodeSignature/
 .DS_Store
 __pycache__/
 *.py[cod]
+
+# Local collaboration files
+*.md
+worklogs/

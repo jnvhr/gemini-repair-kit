@@ -9,7 +9,8 @@ Fixes included:
 4. Patch 4: Account switch / add account hang caused by Clearcut service deadlock against NSUserDefaults notification.
 
 Supports exact offset patching for tested versions (1.147.5.1526, 1.147.6.1557, 1.150.3.1601)
-with unique-pattern fallback for minor future updates.
+with unique-pattern fallback for minor future updates. For 1.153.4.1690,
+only the exact icon rendering patch is available.
 """
 
 import plistlib
@@ -23,7 +24,7 @@ INFO_PLIST_PATH = APP_PATH / "Contents/Info.plist"
 BIN_PATH = APP_PATH / "Contents/MacOS/Gemini"
 ENTITLEMENTS_PATH = Path(__file__).parent / "gemini_entitlements.plist"
 
-# Shared replacement machine code across 1.147.x builds
+# Shared replacement machine code
 PATCH_SPECS = [
     ("Patch 1 (SpellCheckerWarmUpTask Deadlock)", "07000014"),
     ("Patch 2 (CALayerFlippedContentsWorkaround Image Wiping)", "c0035fd6"),
@@ -65,6 +66,11 @@ OFFSETS_BY_VERSION = {
     ],
 }
 
+# P2 only: verify the install() prologue and the macOS 26.2 version check.
+ICON_ONLY_OFFSETS = {
+    "1.153.4.1690": (0x0387C5F0, "fd7bbfa9fd0300914003805241008052020080d29d9f2095"),
+}
+
 
 def get_app_version() -> str:
     """Return CFBundleShortVersionString for /Applications/Gemini.app."""
@@ -77,15 +83,19 @@ def get_app_version() -> str:
 
 def build_patch_table(version: str) -> list[dict]:
     """Build the patch table for the installed Gemini.app version."""
+    specs = PATCH_SPECS
     entries = OFFSETS_BY_VERSION.get(version) or OFFSETS_BY_VERSION["1.150.3.1601"]
+    if version in ICON_ONLY_OFFSETS:
+        specs = PATCH_SPECS[1:2]
+        entries = [ICON_ONLY_OFFSETS[version]]
     return [
         {
             "name": name,
             "offset": off,
             "original": bytes.fromhex(orig_hex),
-            "replacement": bytes.fromhex(rep_hex),
+            "replacement": bytes.fromhex(rep_hex + orig_hex[len(rep_hex):]),
         }
-        for (name, rep_hex), (off, orig_hex) in zip(PATCH_SPECS, entries)
+        for (name, rep_hex), (off, orig_hex) in zip(specs, entries)
     ]
 
 
@@ -105,13 +115,11 @@ def patch_binary() -> None:
 
     version = get_app_version()
     print(f"[*] Detected Gemini.app version: {version}")
-    if version not in OFFSETS_BY_VERSION:
+    exact_only = version in ICON_ONLY_OFFSETS
+    if exact_only:
+        print("[*] This build supports the P2 icon rendering patch only.")
+    elif version not in OFFSETS_BY_VERSION:
         print(f"[!] Version {version} is not in exact table; using latest offsets with pattern fallback.")
-
-    backup_file = Path(__file__).parent / f"Gemini.{version}.backup"
-    if not backup_file.exists():
-        print(f"[*] Creating backup at {backup_file} ...")
-        shutil.copy2(BIN_PATH, backup_file)
 
     data = bytearray(BIN_PATH.read_bytes())
     applied_count = 0
@@ -132,6 +140,8 @@ def patch_binary() -> None:
             data[off : off + length] = rep
             print(f"[+] {name}: applied at {hex(off)}")
             applied_count += 1
+        elif exact_only:
+            sys.exit(f"[-] P2 signature mismatch at {off:#x}. No changes made.")
         else:
             print(f"[?] {name}: offset mismatch at {hex(off)} (current: {current.hex()}, expected orig: {orig.hex()})")
             idx = data.find(orig)
@@ -143,6 +153,11 @@ def patch_binary() -> None:
                 print("    -> Could not find a safe unique pattern match in binary. Skipping.")
 
     print(f"\n[*] Total patches applied: {applied_count}, already active: {already_applied_count}")
+    check_process()
+    backup_file = Path(__file__).parent / f"Gemini.{version}.backup"
+    if not backup_file.exists():
+        print(f"[*] Creating backup at {backup_file} ...")
+        shutil.copy2(BIN_PATH, backup_file)
     if applied_count > 0:
         BIN_PATH.write_bytes(data)
         print("[*] Saved patched binary.")
@@ -173,5 +188,4 @@ def patch_binary() -> None:
 
 
 if __name__ == "__main__":
-    check_process()
     patch_binary()
