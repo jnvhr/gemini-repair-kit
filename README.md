@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  Community ARM64 binary patches for <code>/Applications/Gemini.app</code> (<code>com.google.GeminiMacOS</code>, tested on <code>1.147.5.1526</code>, <code>1.147.6.1557</code>, and <code>1.150.3.1601</code> on macOS 15.8.3) that resolve launch freezes, missing icons and avatars, clipped titlebar pills, and account-switching deadlocks.
+  Community ARM64 binary patches for <code>/Applications/Gemini.app</code> (<code>com.google.GeminiMacOS</code>, tested on <code>1.147.5.1526</code> through <code>1.153.4.1690</code> on macOS 15.8.3, with version-independent ARM64 signature matching for future updates) that eliminate launch deadlocks, account-switching freezes, and legacy macOS 15 UI regressions.
 </p>
 
 <p align="center">
@@ -23,7 +23,7 @@
   <a href="https://github.com/jnvhr/gemini-repair-kit"><img alt="GitHub Repository" src="https://img.shields.io/badge/GitHub-Repository-181717?style=flat&logo=github" /></a>
   <img alt="Platform: macOS ARM64" src="https://img.shields.io/badge/platform-macOS_ARM64-111827?style=flat&logo=apple&logoColor=white" />
   <img alt="Tested macOS 15.8.3" src="https://img.shields.io/badge/macOS-15.8.3-0B84F3?style=flat" />
-  <img alt="Gemini.app 1.147.5 – 1.150.3" src="https://img.shields.io/badge/Gemini.app-1.147.5_%E2%80%93_1.150.3-4285F4?style=flat" />
+  <img alt="Gemini.app 1.147.5 – 1.153.4+" src="https://img.shields.io/badge/Gemini.app-1.147.5_%E2%80%93_1.153.4%2B-4285F4?style=flat" />
   <img alt="Patches: 7 ARM64" src="https://img.shields.io/badge/patches-7_ARM64-16A34A?style=flat" />
   <img alt="Python 3.11+" src="https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat&logo=python&logoColor=white" />
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-0B84F3?style=flat" /></a>
@@ -33,9 +33,9 @@
 
 ## What is Gemini.app Repair Kit?
 
-Gemini.app Repair Kit is an **unofficial community patch kit for `/Applications/Gemini.app`** on Apple Silicon Macs running macOS `< 26.2` (verified on macOS 15.8.3 with `Gemini.app` `1.147.5.1526`, `1.147.6.1557`, and `1.150.3.1601`). It applies seven targeted ARM64 machine-code patches to fix startup and account-switching deadlocks as well as SwiftUI/AppKit rendering regressions, then re-signs the app bundle ad-hoc with its original non-sandboxed entitlements.
+Gemini.app Repair Kit is an **unofficial community patch kit for `/Applications/Gemini.app`** on Apple Silicon Macs running macOS `< 26.2` (verified on macOS 15.8.3 across `1.147.5.1526`, `1.147.6.1557`, `1.150.3.1601`, and `1.153.4.1690`). It uses exact offsets for tested builds plus **version-independent masked ARM64 signature matching** for future updates, then re-signs the app bundle ad-hoc with its original non-sandboxed entitlements.
 
-**Gemini.app Repair Kit = 7 surgical ARM64 patches + pattern-match fallback + ad-hoc `codesign` + SHA-256-verified restore.**
+**Gemini.app Repair Kit = surgical ARM64 patches + masked signature scanner + ad-hoc `codesign` + versioned backups.**
 
 > **Disclaimer:** This is an unofficial community patch kit. It modifies your local `/Applications/Gemini.app` binary and re-signs it ad-hoc. No proprietary Google binaries are included in this repository.
 
@@ -77,15 +77,17 @@ _Text fallback: quit `Gemini.app` → back up the original Mach-O binary → app
 
 ## Included Patches
 
-| Patch | `1.147.5.1526` | `1.147.6.1557` | `1.150.3.1601` | Status | Root Cause & Fix |
-|---|---|---|---|---|---|
-| **P1** | `0x034F68E0` | `0x0354D5A0` | `0x03961930` | ✅ Applied | Startup AB-BA deadlock: branches past `SpellCheckerWarmUpTask` during main-thread `OmnichatWindow` init (`b +0x1c`) |
-| **P2** | `0x034CEBF4` | `0x035258B4` | `0x039320FC` | ✅ Applied | Missing icons & avatar: early `ret` from `CALayerFlippedContentsWorkaround.install()` so `SwiftUI.ImageLayer` contents are preserved on macOS `< 26.2` |
-| **P3a** | `0x0568B88C` | `0x056E2760` | `0x06224BAC` | ✅ Applied | Navbar text clipping: clamps `clampedToolbarFontScale` to `<= 1.0` |
-| **P3b** | `0x0568B8A8` | `0x056E277C` | `0x06224BC8` | ✅ Applied | Navbar icon clipping: clamps `iconButtonSize` scale to `<= 1.0` |
-| **P3c** | `0x0568B8C8` | `0x056E279C` | `0x06224BE8` | ✅ Applied | Navbar pill height: sets `toolbarPillHeight` to `36.0pt` |
-| **P3d** | `0x0568B900` | `0x056E27D4` | `0x06224C20` | ✅ Applied | Navbar pill vertical alignment: sets `toolbarPillTopPadding` to `6.0pt` |
-| **P4** | `0x027B652C` | `0x0280D7EC` | `0x02B8B058` | ✅ Applied | Account switch / add-account freeze: skips lazy `NSUserDefaults.setBool(true, ...)` inside `ClearcutServiceImpl.shouldSendCrashesAndUsageData` (`b +0x60`) |
+> On `Gemini.app >= 1.153` (where UI regressions are resolved for most users), `scripts/patch_gemini.py` applies **deadlock fixes only (`P1` + `P4`)** by default. Pass `--all` to include `P2` and `P3a`–`P3d`.
+
+| Patch | `1.147.5.1526` | `1.147.6.1557` | `1.150.3.1601` | `1.153.4.1690` | Default (`1.153+`) | Root Cause & Fix |
+|---|---|---|---|---|---|---|
+| **P1** | `0x034F68E0` | `0x0354D5A0` | `0x03961930` | `0x038AD9B4` | ✅ Applied | Startup AB-BA deadlock: branches past `SpellCheckerWarmUpTask` calling `+[NSSpellChecker sharedSpellChecker]` off the main thread during `OmnichatWindow` layout (`b +0x1c`) |
+| **P2** | `0x034CEBF4` | `0x035258B4` | `0x039320FC` | `0x0387C5F0` | Optional (`--all`) | Missing icons & avatar: early `ret` from `CALayerFlippedContentsWorkaround.install()` so `SwiftUI.ImageLayer` contents are preserved on macOS `< 26.2` |
+| **P3a** | `0x0568B88C` | `0x056E2760` | `0x06224BAC` | `0x061990CC` | Optional (`--all`) | Navbar text clipping: clamps `clampedToolbarFontScale` to `<= 1.0` |
+| **P3b** | `0x0568B8A8` | `0x056E277C` | `0x06224BC8` | `0x061990E8` | Optional (`--all`) | Navbar icon clipping: clamps `iconButtonSize` scale to `<= 1.0` |
+| **P3c** | `0x0568B8C8` | `0x056E279C` | `0x06224BE8` | `0x06199108` | Optional (`--all`) | Navbar pill height: sets `toolbarPillHeight` to `36.0pt` |
+| **P3d** | `0x0568B900` | `0x056E27D4` | `0x06224C20` | `0x06199140` | Optional (`--all`) | Navbar pill vertical alignment: sets `toolbarPillTopPadding` to `6.0pt` |
+| **P4** | `0x027B652C` | `0x0280D7EC` | `0x02B8B058` | `0x02292AE4` | ✅ Applied | Account switch / add-account freeze: skips lazy `NSUserDefaults.setBool(true, ...)` inside `ClearcutServiceImpl.shouldSendCrashesAndUsageData` (`b +0x60`) |
 
 ---
 
@@ -94,8 +96,8 @@ _Text fallback: quit `Gemini.app` → back up the original Mach-O binary → app
 ### Prerequisites
 
 - **macOS on Apple Silicon (ARM64)** (tested on macOS `15.8.3`)
-- **`/Applications/Gemini.app`** installed (exact offsets for `1.147.5.1526`, `1.147.6.1557`, and `1.150.3.1601`, plus pattern fallback)
-- **Python** `>= 3.8` for [`scripts/patch_gemini.py`](scripts/patch_gemini.py), or `>= 3.11` for [`restore_gemini.py`](restore_gemini.py) (uses `hashlib.file_digest`)
+- **`/Applications/Gemini.app`** installed (exact offsets for `1.147.5.1526`, `1.147.6.1557`, `1.150.3.1601`, and `1.153.4.1690`, plus version-independent ARM64 signature matching for newer builds)
+- **Python** `>= 3.10` for [`scripts/patch_gemini.py`](scripts/patch_gemini.py), or `>= 3.11` for [`restore_gemini.py`](restore_gemini.py) (uses `hashlib.file_digest`)
 - **Xcode Command Line Tools** (`codesign` binary)
 
 ### Patch the installed app
@@ -103,13 +105,15 @@ _Text fallback: quit `Gemini.app` → back up the original Mach-O binary → app
 ```bash
 git clone https://github.com/jnvhr/gemini-repair-kit.git
 cd gemini-repair-kit
-python3 scripts/patch_gemini.py
+python3 scripts/patch_gemini.py          # P1 + P4 on >= 1.153; all 7 on < 1.153
+python3 scripts/patch_gemini.py --check  # verify active patches & codesign (read-only)
+python3 scripts/patch_gemini.py --all    # include legacy UI patches (P2, P3a-P3d) on >= 1.153
 ```
 
 [`scripts/patch_gemini.py`](scripts/patch_gemini.py) automatically:
 1. Detects the installed `CFBundleShortVersionString` from `Info.plist` and quits `Gemini` if running (`killall Gemini`).
 2. Copies `/Applications/Gemini.app/Contents/MacOS/Gemini` to `scripts/Gemini.<version>.backup` (ignored by git) if no backup exists yet.
-3. Applies all 7 ARM64 byte patches (falling back to a unique byte-pattern search if offsets shifted slightly in a minor update).
+3. Resolves each patch site via the exact build table or **masked ARM64 signature matching** (works across future updates even when `adrp`/`bl` offsets shift).
 4. Re-signs `/Applications/Gemini.app` ad-hoc using [`scripts/gemini_entitlements.plist`](scripts/gemini_entitlements.plist) and verifies with `codesign --verify --verbose=2`.
 
 ### Restore & patch from pristine backup (`1.147.5.1526`)
@@ -158,15 +162,15 @@ _Text fallback: `scripts/patch_gemini.py` patches the installed binary in place 
 
 ### Patch Specification
 
-| ID | Target Symbol / Area | `1.147.5.1526` | `1.147.6.1557` | `1.150.3.1601` | Patched Hex |
-|---|---|---|---|---|---|
-| `P1` | `SpellCheckerWarmUpTask` branch | `0x034F68E0` | `0x0354D5A0` | `0x03961930` | `07000014` |
-| `P2` | `CALayerFlippedContentsWorkaround.install` | `0x034CEBF4` | `0x035258B4` | `0x039320FC` | `c0035fd6` |
-| `P3a` | `clampedToolbarFontScale` | `0x0568B88C` | `0x056E2760` | `0x06224BAC` | `01106e1e0020611e20cc601ec0035fd6` |
-| `P3b` | `iconButtonSize` | `0x0568B8A8` | `0x056E277C` | `0x06224BC8` | `01106e1e1f2003d51f2003d51f2003d5` |
-| `P3c` | `toolbarPillHeight` | `0x0568B8C8` | `0x056E279C` | `0x06224BE8` | `4808e8d20001679ec0035fd6` |
-| `P3d` | `toolbarPillTopPadding` | `0x0568B900` | `0x056E27D4` | `0x06224C20` | `0010631ec0035fd6` |
-| `P4` | `ClearcutServiceImpl.shouldSendCrashesAndUsageData` | `0x027B652C` | `0x0280D7EC` | `0x02B8B058` | `18000014` |
+| ID | Target Symbol / Area | `1.147.5.1526` | `1.147.6.1557` | `1.150.3.1601` | `1.153.4.1690` | Patched Hex |
+|---|---|---|---|---|---|---|
+| `P1` | `SpellCheckerWarmUpTask` branch | `0x034F68E0` | `0x0354D5A0` | `0x03961930` | `0x038AD9B4` | `07000014` |
+| `P2` | `CALayerFlippedContentsWorkaround.install` | `0x034CEBF4` | `0x035258B4` | `0x039320FC` | `0x0387C5F0` | `c0035fd6` |
+| `P3a` | `clampedToolbarFontScale` | `0x0568B88C` | `0x056E2760` | `0x06224BAC` | `0x061990CC` | `01106e1e0020611e20cc601ec0035fd6` |
+| `P3b` | `iconButtonSize` | `0x0568B8A8` | `0x056E277C` | `0x06224BC8` | `0x061990E8` | `01106e1e1f2003d51f2003d51f2003d5` |
+| `P3c` | `toolbarPillHeight` | `0x0568B8C8` | `0x056E279C` | `0x06224BE8` | `0x06199108` | `4808e8d20001679ec0035fd6` |
+| `P3d` | `toolbarPillTopPadding` | `0x0568B900` | `0x056E27D4` | `0x06224C20` | `0x06199140` | `0010631ec0035fd6` |
+| `P4` | `ClearcutServiceImpl.shouldSendCrashesAndUsageData` | `0x027B652C` | `0x0280D7EC` | `0x02B8B058` | `0x02292AE4` | `18000014` |
 
 ### Repository Contents
 
@@ -182,11 +186,11 @@ _Text fallback: `scripts/patch_gemini.py` patches the installed binary in place 
 
 ---
 
-## Signing & Keychain
+## Signing and Keychain
 
 - **Ad-hoc code signing**: patching invalidates Google's original signature, so both scripts re-sign `/Applications/Gemini.app` ad-hoc with `-i com.google.GeminiMacOS` and [`scripts/gemini_entitlements.plist`](scripts/gemini_entitlements.plist).
 - **macOS Keychain prompts**: because ad-hoc re-signing changes the executable's `cdhash`, macOS will prompt for your login Keychain password the first time you launch or switch into each Google account (`DeviceAccountUUIDStore`, `DeviceAccountKeyStore`, `OnboardingCohort.PROD`). Click **Always Allow** once per account and macOS will remember the patched binary's `cdhash` on subsequent switches.
-- **Background auto-updates (`GeminiAppLauncher`)**: `GeminiAppLauncher.app` runs an Omaha background updater (`OmahaBackgroundInstaller`) that silently swaps `/Applications/Gemini.app` when Google pushes a new version and the main app is closed. Re-run `python3 scripts/patch_gemini.py` whenever a new update lands.
+- **Why "Not Responding" can return after an idle period**: two causes work together — (1) `SpellCheckerWarmUpTask` is a launch-time timing race that often succeeds on a warm reinstall/launch but deadlocks on a cold launch after the app has been closed or evicted from cache (`P1` eliminates this permanently for the installed binary), and (2) `GeminiAppLauncher.app` runs an Omaha background updater (`OmahaBackgroundInstaller`) that silently swaps `/Applications/Gemini.app` when Google ships a new build. Whenever an update lands, re-run `python3 scripts/patch_gemini.py` (its ARM64 signature scanner works even on future builds).
 - **No binary redistribution**: [`original-backup/`](.gitignore) and `*.backup` files are excluded via `.gitignore` so proprietary Google binaries are never committed.
 
 ---
@@ -194,14 +198,14 @@ _Text fallback: `scripts/patch_gemini.py` patches the installed binary in place 
 ## Verification
 
 ```bash
-# Check all 7 patched offsets and verify codesign on /Applications/Gemini.app
-python3 restore_gemini.py --check
+# Check active patches and codesign on any installed Gemini.app version
+python3 scripts/patch_gemini.py --check
 
 # Verify bundle signature directly
 codesign --verify --verbose=2 /Applications/Gemini.app
 
 # Verify tracked repository file checksums
-shasum -a 256 -c SHA256SUMS
+shasum -a 256 -c SHA256SUMS --ignore-missing
 ```
 
 ---
