@@ -13,7 +13,7 @@ Fixes included:
    in ClearcutServiceImpl.shouldSendCrashesAndUsageData.
 
 Supports exact offsets for tested builds (1.147.5.1526, 1.147.6.1557, 1.150.3.1601,
-1.153.4.1690) AND version-independent masked ARM64 signature matching for future updates.
+1.153.4.1690, 1.156.8.1774) AND version-independent masked ARM64 signature matching for future updates.
 
 On Gemini.app >= 1.153, only the deadlock fixes (P1 + P4) are applied by default because
 the UI regressions are no longer hit for most users; pass --all to include P2/P3a-P3d.
@@ -81,6 +81,15 @@ OFFSETS_BY_VERSION = {
         "P3c": (0x06199108, "e8e702b2a89999f288fee7f2"),
         "P3d": (0x06199140, "e8e702b2a89999f2"),
         "P4": (0x02292AE4, "fe6f0e95"),
+    },
+    "1.156.8.1774": {
+        "P1": (0x047D5368, "48c50790"),
+        "P2": (0x047A0140, "fd7bbfa9"),
+        "P3a": (0x07B001B4, "e8e702b2a89999f288fee7f20101679e"),
+        "P3b": (0x07B001D0, "e8e702b2a89999f288fee7f20101679e"),
+        "P3c": (0x07B001F0, "e8e702b2a89999f288fee7f2"),
+        "P3d": (0x07B00228, "e8e702b2a89999f2"),
+        "P4": (0x027E3064, "6ad18195"),
     },
 }
 
