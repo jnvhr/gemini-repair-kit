@@ -1,11 +1,11 @@
 <h1 align="center">Gemini.app Repair Kit (macOS)</h1>
 
 <p align="center">
-  <strong>Startup deadlock fix · UI icon restoration · navbar pill alignment · account-switch hang fix</strong>
+  <strong>Startup deadlock fix · account-switch hang fix · connected-folder backup &amp; 100k limit removal · legacy UI fixes</strong>
 </p>
 
 <p align="center">
-  Community ARM64 binary patches for <code>/Applications/Gemini.app</code> (<code>com.google.GeminiMacOS</code>, tested on <code>1.147.5.1526</code> through <code>1.156.8.1774</code> on macOS 15.8.3, with version-independent ARM64 signature matching for future updates) that eliminate launch deadlocks, account-switching freezes, and legacy macOS 15 UI regressions.
+  Community ARM64 binary patches for <code>/Applications/Gemini.app</code> (<code>com.google.GeminiMacOS</code>, tested on <code>1.147.5.1526</code> through <code>1.156.8.1774</code> on macOS 15.8.3, with version-independent ARM64 signature matching for future updates) that eliminate launch deadlocks, account-switching freezes, connected-folder backup / 100,000-file limit prompts &amp; banners, and legacy macOS 15 UI regressions.
 </p>
 
 <p align="center">
@@ -24,7 +24,7 @@
   <img alt="Platform: macOS ARM64" src="https://img.shields.io/badge/platform-macOS_ARM64-111827?style=flat&logo=apple&logoColor=white" />
   <img alt="Tested macOS 15.8.3" src="https://img.shields.io/badge/macOS-15.8.3-0B84F3?style=flat" />
   <img alt="Gemini.app 1.147.5 – 1.156.8+" src="https://img.shields.io/badge/Gemini.app-1.147.5_%E2%80%93_1.156.8%2B-4285F4?style=flat" />
-  <img alt="Patches: 7 ARM64" src="https://img.shields.io/badge/patches-7_ARM64-16A34A?style=flat" />
+  <img alt="Patches: 10 ARM64" src="https://img.shields.io/badge/patches-10_ARM64-16A34A?style=flat" />
   <img alt="Python 3.11+" src="https://img.shields.io/badge/Python-3.11%2B-3776AB?style=flat&logo=python&logoColor=white" />
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-0B84F3?style=flat" /></a>
 </p>
@@ -43,7 +43,8 @@ Gemini.app Repair Kit is an **unofficial community patch kit for `/Applications/
 - 🎨 **UI Icon & Avatar Restoration (`P2`)**: disables `CALayerFlippedContentsWorkaround.install()`, preventing erroneous `[layer setNeedsDisplay]` calls on `SwiftUI.ImageLayer` instances on macOS `< 26.2`.
 - 📐 **Top Navbar Pill Geometry (`P3a`–`P3d`)**: clamps toolbar font and icon scales to `1.0`, forces pill height to `36.0pt`, and sets top padding to `6.0pt` so titlebar pills render without vertical clipping.
 - 🔄 **Account-Switch Deadlock Fix (`P4`)**: eliminates a 3-way lock inversion in `ClearcutServiceImpl.shouldSendCrashesAndUsageData` triggered by a lazy `NSUserDefaults.setBool(true, ...)` write.
-- 🔍 **Safe & Reversible Workflow**: `scripts/patch_gemini.py` backs up your installed executable before patching and supports unique-pattern fallback; `restore_gemini.py` validates against `ORIG_SHA256` before restoring and patching.
+- 🚫 **Connected-Folder Backup & 100k-File Limit Removal (`P5a`–`P5c`)**: skips connected-folder APFS backup enumeration/cloning (eliminating the `100,000`-file limit and "continue without backup" confirmation card), disables XPC on-demand backup params (`backup_manager.xpc`), and hides the `"Files in your connected folders are backed up..."` chat-footer banner.
+- 🔍 **Safe & Reversible Workflow**: `scripts/patch_gemini.py` backs up your installed executable before patching and uses masked ARM64 signature matching across updates; `restore_gemini.py` validates against `ORIG_SHA256` before restoring and patching.
 - 📜 **Open Source**: MIT-licensed Python scripts with zero third-party dependencies.
 
 ---
@@ -58,6 +59,7 @@ Running `Gemini.app` `1.147.5.1526` on macOS Sequoia (`15.8.3`) triggers multipl
 | Toolbar icons & profile avatar | ❌ Wiped by `CALayerFlippedContentsWorkaround` | **✅ Rendered normally (`P2`)** |
 | Top navbar pill alignment | ❌ Vertically clipped / misaligned | **✅ `1.0` scale, `36.0pt` height, `6.0pt` top pad (`P3a`–`P3d`)** |
 | Switching or adding accounts | ❌ 3-way deadlock in Clearcut `NSUserDefaults` write | **✅ Instant account switch (`P4`)** |
+| Connected-folder backups (>100k files) | ❌ Scans/clones folders, fails at 100k files, prompts to continue, shows footer banner | **✅ Backups skipped cleanly, zero 100k limit, no prompt or banner (`P5a`–`P5c`)** |
 | Code signature & entitlements | Apple-signed (`com.google.GeminiMacOS`) | **✅ Ad-hoc signed with matching entitlements** |
 | Backup & rollback | Manual reinstall required | **✅ `Gemini.backup` + `restore_gemini.py`** |
 
@@ -77,7 +79,7 @@ _Text fallback: quit `Gemini.app` → back up the original Mach-O binary → app
 
 ## Included Patches
 
-> On `Gemini.app >= 1.153` (where UI regressions are resolved for most users), `scripts/patch_gemini.py` applies **deadlock fixes only (`P1` + `P4`)** by default. Pass `--all` to include `P2` and `P3a`–`P3d`.
+> On `Gemini.app >= 1.153` (where UI regressions are resolved for most users), `scripts/patch_gemini.py` applies **deadlock fixes (`P1`, `P4`) + backup removal (`P5a`–`P5c`)** by default. Pass `--all` to also include legacy UI patches (`P2`, `P3a`–`P3d`), `--keep-backups` to keep backups enabled, or `--deadlocks-only` for `P1` + `P4` only.
 
 | Patch | `1.147.5.1526` | `1.147.6.1557` | `1.150.3.1601` | `1.153.4.1690` | `1.156.8.1774` | Default (`1.153+`) | Root Cause & Fix |
 |---|---|---|---|---|---|---|---|
@@ -88,6 +90,9 @@ _Text fallback: quit `Gemini.app` → back up the original Mach-O binary → app
 | **P3c** | `0x0568B8C8` | `0x056E279C` | `0x06224BE8` | `0x06199108` | `0x07B001F0` | Optional (`--all`) | Navbar pill height: sets `toolbarPillHeight` to `36.0pt` |
 | **P3d** | `0x0568B900` | `0x056E27D4` | `0x06224C20` | `0x06199140` | `0x07B00228` | Optional (`--all`) | Navbar pill vertical alignment: sets `toolbarPillTopPadding` to `6.0pt` |
 | **P4** | `0x027B652C` | `0x0280D7EC` | `0x02B8B058` | `0x02292AE4` | `0x027E3064` | ✅ Applied | Account switch / add-account freeze: skips lazy `NSUserDefaults.setBool(true, ...)` inside `ClearcutServiceImpl.shouldSendCrashesAndUsageData` (`b +0x60`) |
+| **P5a** | — | — | — | `0x0220EA20` | `0x02751BDC` | ✅ Applied | Connected-folder APFS backup & 100k file limit: turns `cbz x8, empty_return` into `b empty_return` inside `ConnectedFolderServiceImpl`, returning `[]` immediately with zero file scan, zero cloning, and no "continue without backup" prompt |
+| **P5b** | — | — | — | `0x04ECB668` | `0x05C547DC` | ✅ Applied | On-demand XPC backups: turns `b.ne return_nil` into `b return_nil` inside `DesktopToolContext.makeBackupParams`, preventing `backup_manager.xpc` tracking and backup failure errors |
+| **P5c** | — | — | — | `0x01A55638` | `0x01162B08` | ✅ Applied | Chat-footer backup banner: patches `ChatFooterView.backupBannerKind` to `mov w0, #4; ret` (`nil`), removing the `"Files in your connected folders are backed up..."` banner on both new and existing chats |
 
 ---
 
@@ -105,9 +110,11 @@ _Text fallback: quit `Gemini.app` → back up the original Mach-O binary → app
 ```bash
 git clone https://github.com/jnvhr/gemini-repair-kit.git
 cd gemini-repair-kit
-python3 scripts/patch_gemini.py          # P1 + P4 on >= 1.153; all 7 on < 1.153
-python3 scripts/patch_gemini.py --check  # verify active patches & codesign (read-only)
-python3 scripts/patch_gemini.py --all    # include legacy UI patches (P2, P3a-P3d) on >= 1.153
+python3 scripts/patch_gemini.py                  # P1, P4 + P5a-P5c on >= 1.153; P1-P4 on < 1.153
+python3 scripts/patch_gemini.py --check          # verify active patches & codesign (read-only)
+python3 scripts/patch_gemini.py --keep-backups   # keep connected-folder backups enabled
+python3 scripts/patch_gemini.py --deadlocks-only # apply P1 + P4 only
+python3 scripts/patch_gemini.py --all            # include legacy UI patches (P2, P3a-P3d)
 ```
 
 [`scripts/patch_gemini.py`](scripts/patch_gemini.py) automatically:
@@ -171,6 +178,9 @@ _Text fallback: `scripts/patch_gemini.py` patches the installed binary in place 
 | `P3c` | `toolbarPillHeight` | `0x0568B8C8` | `0x056E279C` | `0x06224BE8` | `0x06199108` | `0x07B001F0` | `4808e8d20001679ec0035fd6` |
 | `P3d` | `toolbarPillTopPadding` | `0x0568B900` | `0x056E27D4` | `0x06224C20` | `0x06199140` | `0x07B00228` | `0010631ec0035fd6` |
 | `P4` | `ClearcutServiceImpl.shouldSendCrashesAndUsageData` | `0x027B652C` | `0x0280D7EC` | `0x02B8B058` | `0x02292AE4` | `0x027E3064` | `18000014` |
+| `P5a` | `ConnectedFolderServiceImpl` APFS backup (`cbz -> b`) | — | — | — | `0x0220EA20` | `0x02751BDC` | `1c000014` |
+| `P5b` | `DesktopToolContext.makeBackupParams` (`b.ne -> b`) | — | — | — | `0x04ECB668` | `0x05C547DC` | `14000014` |
+| `P5c` | `ChatFooterView.backupBannerKind` (`mov w0,#4; ret`) | — | — | — | `0x01A55638` | `0x01162B08` | `80008052c0035fd6` |
 
 ### Repository Contents
 
