@@ -16,12 +16,13 @@ Fixes included:
    and hide the "Files in your connected folders are backed up" chat-footer banner.
 
 Supports exact offsets for tested builds (1.147.5.1526, 1.147.6.1557, 1.150.3.1601,
-1.153.4.1690, 1.156.8.1774) AND version-independent masked ARM64 signature matching for
-future updates.
+1.153.4.1690, 1.156.8.1774, 1.159.4.1815) AND version-independent masked ARM64
+signature matching for future updates.
 
-On Gemini.app >= 1.153, deadlock fixes (P1 + P4) and backup removal (P5a-P5c) are
-applied by default; pass --all to include legacy UI patches (P2/P3a-P3d), --keep-backups
-to leave backups intact, or --deadlocks-only for P1 + P4 only.
+On Gemini.app >= 1.153, deadlock fixes (P1, and P4 on < 1.159 where P4 was not yet
+fixed upstream) and backup removal (P5a-P5c) are applied by default; pass --all to
+include legacy UI patches (P2/P3a-P3d), --keep-backups to leave backups intact, or
+--deadlocks-only for deadlock fixes only.
 """
 
 import argparse
@@ -105,6 +106,18 @@ OFFSETS_BY_VERSION = {
         "P5b": (0x05C547DC, "81020054"),
         "P5c": (0x01162B08, "fc6fbaa9fa6701a9"),
     },
+    "1.159.4.1815": {
+        "P1": (0x04B7BE38, "08f407b0"),
+        "P2": (0x04B3CE84, "fd7bbfa9"),
+        "P3a": (0x0810FBE0, "e8e702b2a89999f288fee7f20101679e"),
+        "P3b": (0x0810FBFC, "e8e702b2a89999f288fee7f20101679e"),
+        "P3c": (0x0810FC1C, "e8e702b2a89999f288fee7f2"),
+        "P3d": (0x0810FC54, "e8e702b2a89999f2"),
+        # P4 fixed upstream in 1.159.4.1815 (getter no longer writes NSUserDefaults lazily)
+        "P5a": (0x0297AFD8, "880300b4"),
+        "P5b": (0x0609A6E4, "e1020054"),
+        "P5c": (0x012A33F0, "fc6fbaa9fa6701a9"),
+    },
 }
 
 # Post-patch-safe masked ARM64 signatures.
@@ -162,29 +175,6 @@ SIGNATURES = {
             (104, 0xA9454FF4, 0xFFFFFFFF),
         ],
     ),
-    "P5a": (
-        # mov w21, #0x86a0; movk w21, #1, lsl #16 (100,000 file limit) at +0xbc
-        "15d490523500a072",
-        0xBC,
-        [
-            (-8, 0xF9400AC8, 0xFFFFFFFF),  # ldr x8, [x22, #0x10] (folders.count)
-            (16, 0xAA1D03FD, 0xFFFFFFFF),  # mov x29, x29
-            (24, 0xAA0003F3, 0xFFFFFFFF),  # mov x19, x0
-        ],
-    ),
-    "P5b": (
-        # DesktopToolContext.makeBackupParams: cmp w8, #1; b.ne return_nil
-        "e80319aab40318f8",
-        4,
-        [
-            (-8, 0x39400288, 0xFFC003FF),  # ldrb w8, [x20, #imm]
-            (-4, 0x7100051F, 0xFFFFFFFF),  # cmp w8, #1
-            (12, 0x94000000, 0xFC000000),  # bl
-            (16, 0xF9401B88, 0xFFFFFFFF),  # ldr x8, [x28, #0x30]
-            (20, 0xAA1903E0, 0xFFFFFFFF),  # mov x0, x25
-            (24, 0x52800021, 0xFFFFFFFF),  # mov w1, #1
-        ],
-    ),
     "P5c": (
         # ChatFooterView.backupBannerKind: mov w8, #1; bic w0, w8, w0 at +0xb4
         "280080520001200a",
@@ -227,8 +217,62 @@ def get_app_version() -> str:
     return info.get("CFBundleShortVersionString", "unknown")
 
 
+def find_p5a_signature(data: bytes | bytearray) -> int | None:
+    """Locate ConnectedFolderServiceImpl APFS backup cbz-x8 branch across builds."""
+    anchor = bytes.fromhex("f40300aaf5031caabf8e04f8e00313aae20314aa23008052040080d2e50315aa")
+    matches = []
+    pos = 0
+    while True:
+        idx = data.find(anchor, pos)
+        if idx == -1:
+            break
+        for back in range(28, 52, 4):
+            cand = idx - back
+            if cand >= 8:
+                w_prev2 = struct.unpack_from("<I", data, cand - 8)[0]
+                w_cur = struct.unpack_from("<I", data, cand)[0]
+                if (w_prev2 & 0xFFFFFC1F) == 0xF9400808 and (
+                    (w_cur & 0xFF00001F) == 0xB4000008 or (w_cur & 0xFC000000) == 0x14000000
+                ):
+                    matches.append(cand)
+        pos = idx + 4
+    return matches[0] if len(matches) == 1 else None
+
+
+def find_p5b_signature(data: bytes | bytearray) -> int | None:
+    """Locate DesktopToolContext.makeBackupParams b.ne-return_nil branch across builds."""
+    anchor = bytes.fromhex("1f050071")       # cmp w8, #1
+    mov_w1_1 = bytes.fromhex("21008052")     # mov w1, #1
+    cmp_w0_1 = bytes.fromhex("1f040071")     # cmp w0, #1
+    str_tag = bytes.fromhex("200480d20000faf2")  # "backup_warning_suppressed_for_all" len=0x21
+    matches = []
+    pos = 0
+    total = len(data)
+    while True:
+        idx = data.find(anchor, pos)
+        if idx == -1:
+            break
+        if idx >= 8 and idx + 0x280 <= total:
+            w_prev = struct.unpack_from("<I", data, idx - 4)[0]
+            w_next = struct.unpack_from("<I", data, idx + 4)[0]
+            if (w_prev & 0xFFC003FF) == 0x39400288 and (
+                (w_next & 0xFF00001F) == 0x54000001 or (w_next & 0xFC000000) == 0x14000000
+            ):
+                tail = data[idx + 8 : idx + 56]
+                i1 = tail.find(mov_w1_1)
+                i2 = tail.find(cmp_w0_1)
+                if i1 != -1 and i2 != -1 and 0 < i2 - i1 <= 20 and str_tag in data[idx : idx + 0x280]:
+                    matches.append(idx + 4)
+        pos = idx + 4
+    return matches[0] if len(matches) == 1 else None
+
+
 def find_unique_signature(data: bytes | bytearray, sig_key: str) -> int | None:
     """Scan binary for a unique masked ARM64 signature match; return base offset or None."""
+    if sig_key == "P5a":
+        return find_p5a_signature(data)
+    if sig_key == "P5b":
+        return find_p5b_signature(data)
     anchor_hex, anchor_rel, checks = SIGNATURES[sig_key]
     anchor = bytes.fromhex(anchor_hex)
     matches = []
@@ -308,7 +352,11 @@ def is_valid_original(pid: str, current: bytes, exact_orig: bytes | None) -> boo
 
 
 def resolve_patches(
-    data: bytes | bytearray, version: str, include_ui: bool, include_backup: bool
+    data: bytes | bytearray,
+    version: str,
+    include_ui: bool,
+    include_backup: bool,
+    include_p4: bool = True,
 ) -> list[dict]:
     """Resolve offset, validation state, and replacement bytes for every selected patch."""
     known = OFFSETS_BY_VERSION.get(version, {})
@@ -319,6 +367,8 @@ def resolve_patches(
         if category == "ui" and not include_ui:
             continue
         if category == "backup" and not include_backup:
+            continue
+        if pid == "P4" and not include_p4:
             continue
         default_rep = bytes.fromhex(default_rep_hex)
         length = len(default_rep)
@@ -407,6 +457,7 @@ def main() -> None:
 
     version = get_app_version()
     ver_tuple = parse_version(version)
+    p4_fixed_upstream = ver_tuple >= (1, 159)
     if args.include_ui:
         include_ui = True
         include_backup = not args.keep_backups and ver_tuple >= (1, 153)
@@ -417,7 +468,8 @@ def main() -> None:
         include_ui = ver_tuple < (1, 153)
         include_backup = (not args.keep_backups) and ver_tuple >= (1, 153)
 
-    enabled_groups = ["deadlocks (P1, P4)"]
+    deadlock_label = "deadlock (P1; P4 fixed upstream)" if p4_fixed_upstream else "deadlocks (P1, P4)"
+    enabled_groups = [deadlock_label]
     if include_backup:
         enabled_groups.append("backup removal (P5a-P5c)")
     if include_ui:
@@ -425,7 +477,13 @@ def main() -> None:
     print(f"[*] Detected Gemini.app version: {version} | mode: {' + '.join(enabled_groups)}")
 
     data = bytearray(BIN_PATH.read_bytes())
-    patches = resolve_patches(data, version, include_ui=include_ui, include_backup=include_backup)
+    patches = resolve_patches(
+        data,
+        version,
+        include_ui=include_ui,
+        include_backup=include_backup,
+        include_p4=not p4_fixed_upstream,
+    )
 
     if args.check or args.dry_run:
         all_applied = True
